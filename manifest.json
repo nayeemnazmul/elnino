@@ -1,0 +1,17 @@
+{
+  "name": "ElNino PS5 Jailbreak",
+  "short_name": "ElNino",
+  "description": "PS5 WebKit jailbreak chain — one-click re-jailbreak after reboot",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071522",
+  "theme_color": "#071522",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "/project-logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

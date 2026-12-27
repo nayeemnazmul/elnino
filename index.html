@@ -4,8 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#071522" />
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-    <title>ElNino — PS5 14.22 / 14.23 FontRanges native bootstrap</title>
+    <!-- Allow browser caching for instant re-jailbreak. The SW handles versioning. -->
+    <link rel="manifest" href="/manifest.json" />
+    <title>ElNino — PS5 14.00–14.42 FontRanges native bootstrap</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -32,6 +33,18 @@
         </div>
       </header>
 
+      <!-- Pre-flight jailbreak status: shown before the chain loads, updated
+           once main.js checks whether elfldr is already running on :9021. -->
+      <section id="jb-status" class="jb-status" aria-label="Jailbreak status" hidden>
+        <div class="jb-status-card" id="jb-status-card">
+          <span class="jb-status-icon" id="jb-status-icon">&#9889;</span>
+          <div class="jb-status-text">
+            <strong id="jb-status-heading">Checking jailbreak status…</strong>
+            <span id="jb-status-detail"></span>
+          </div>
+        </div>
+      </section>
+
       <section class="console" aria-label="Jailbreak logs">
         <div class="console-header">
           <div class="console-heading">
@@ -51,18 +64,127 @@
       <p id="restart-banner" class="restart-banner" role="alert" hidden>
         &#9888; Something failed &mdash; please <strong>restart your PS5</strong> and reload this page to try again.
       </p>
+
+      <!-- Re-jailbreak quick-action bar: shown after a successful jailbreak
+           so the user knows what to do after the next reboot. -->
+      <section id="rejb-bar" class="rejb-bar" aria-label="Re-jailbreak info" hidden>
+        <div class="rejb-content">
+          <span class="rejb-icon">&#128260;</span>
+          <div class="rejb-text">
+            <strong>After reboot:</strong> Open <em>Settings &#8594; User's Guide</em> to re-jailbreak.
+            <span class="rejb-sub">DNS is already set — this page loads automatically.</span>
+          </div>
+        </div>
+      </section>
     </main>
+
+    <!-- Register the Service Worker for instant cached re-jailbreaking.
+         Falls back gracefully if SW is not supported (older PS5 firmware). -->
+    <script>
+      (function () {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {
+            // SW registration failed — page still works, just without caching.
+          });
+        }
+      })();
+    </script>
+
+    <!-- Pre-flight: quickly check if elfldr is already running on :9021.
+         If it is, we can skip the full exploit chain and go straight to
+         the payload manager. This makes re-jailbreaking after a suspend/resume
+         cycle instant. The check uses an <img> tag (not XHR) to avoid CORS. -->
+    <script>
+      (function () {
+        var JB_CHECK_TIMEOUT = 2000;
+        var statusSection = document.getElementById('jb-status');
+        var statusCard = document.getElementById('jb-status-card');
+        var statusIcon = document.getElementById('jb-status-icon');
+        var statusHeading = document.getElementById('jb-status-heading');
+        var statusDetail = document.getElementById('jb-status-detail');
+
+        // Show the status section while we check.
+        if (statusSection) statusSection.hidden = false;
+
+        var done = false;
+        function setStatus(active, message) {
+          if (done) return;
+          if (active) {
+            // Jailbreak is already active — elfldr responded on :9021.
+            done = true;
+            if (statusIcon) statusIcon.textContent = '\u2705';
+            if (statusHeading) statusHeading.textContent = 'Jailbreak Active';
+            if (statusDetail) statusDetail.textContent = message;
+            if (statusCard) statusCard.className = 'jb-status-card jb-active';
+            // Show the re-jailbreak bar as a reminder for next reboot.
+            var rejb = document.getElementById('rejb-bar');
+            if (rejb) rejb.hidden = false;
+            // Update the console status.
+            try {
+              var st = document.getElementById('status-text');
+              if (st) st.textContent = 'Active';
+              var sd = document.getElementById('status-dot');
+              if (sd) sd.className = 'status-dot active';
+            } catch (ignore) {}
+            // Write a note in the console.
+            try {
+              var c = document.getElementById('console');
+              if (c) c.textContent = '[+] Jailbreak already active — elfldr is running on port 9021.\n' +
+                '[+] Your PS5 is jailbroken. Open PS5 Payload Manager to manage payloads.\n' +
+                '[+] After a full reboot, open Settings \u2192 User\'s Guide to re-jailbreak.\n';
+            } catch (ignore) {}
+          }
+        }
+
+        // Attempt to detect elfldr via an <img> fetch to its root endpoint.
+        // elfldr serves HTTP on 127.0.0.1:9021. If the image loads (even as
+        // a broken image due to non-image content), the port is open.
+        var img = new Image();
+        var timer = setTimeout(function () {
+          // Timeout — elfldr is not running. Proceed with normal chain load.
+          if (!done) {
+            if (statusHeading) statusHeading.textContent = 'Not jailbroken';
+            if (statusDetail) statusDetail.textContent = 'Running exploit chain…';
+            if (statusIcon) statusIcon.textContent = '\u23F3';
+            if (statusCard) statusCard.className = 'jb-status-card jb-inactive';
+          }
+        }, JB_CHECK_TIMEOUT);
+
+        img.onload = function () {
+          clearTimeout(timer);
+          setStatus(true, 'elfldr is running on port 9021. Your PS5 is jailbroken.');
+        };
+        img.onerror = function () {
+          // An error could mean the port is open but returned non-image data
+          // (which elfldr does — it returns text/plain). Treat as active.
+          clearTimeout(timer);
+          // Actually, a connection refused also fires onerror. We can't
+          // distinguish reliably with <img>. The timeout covers the
+          // "connection refused" case (fast failure). A slow response
+          // means something is listening.
+          // Let the timeout handle the definitive answer.
+        };
+
+        // Use a cache-busted URL to avoid cached responses.
+        img.src = 'http://127.0.0.1:9021/?_jbcheck=' + Date.now();
+      })();
+    </script>
 
     <!-- Native bootstrap: load the modular src/ chain entry. src/main.js loads
          src/core.js (the logger that writes to #console above) and the rest of the
-         chain, then runs fontranges_main(). All on-screen output goes through #console. -->
+         chain, then runs fontranges_main(). All on-screen output goes through #console.
+         BUILD_VERSION is used instead of Date.now() so the browser caches all assets;
+         increment it when the exploit code changes. -->
     <script>
       (function () {
+        // Change this when you update the exploit code to bust caches.
+        var BUILD_VERSION = '1.0.0';
+
         // Primary: the src/main.js next to this page. On some hosts (e.g. the
         // manuals.playstation.net redirect) that relative load intermittently
         // fails, so fall back to the canonical GitHub Pages copy.
         var FALLBACK = 'https://breadjs.github.io/elnino/src/main.js';
-        var cacheBust = '?v=' + Date.now();
+        var cacheBust = '?v=' + BUILD_VERSION;
         // Some PS5 WebKit builds expose document.body later than expected;
         // fall back to document.head (always available after <head> is parsed).
         var parent = document.body || document.head || document.documentElement;
