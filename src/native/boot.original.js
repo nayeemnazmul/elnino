@@ -752,7 +752,20 @@ async function boot_native_stage(handoff) {
     // page offset (0xb80). 14.00 libkernel stubs keep syscall at +7 (the
     // 7-byte mov rax,imm32 prefix, per the verified lk_umtx_op stub note).
     const mpSlot = (GOT_FW === '14.00' || GOT_FW === '14.10') ? 0x33b8 : (GOT_FW === '14.40' || GOT_FW === '14.42') ? 0x33d0 : 346 * 8 + 1323 * 8; // 0x3428 mprotect (14.22)
-    const mpEntry = targets.lkEntries.find((e) => e.slot === mpSlot);
+    let mpEntry = targets.lkEntries.find((e) => e.slot === mpSlot);
+    if (!mpEntry) {
+      const mpCandidates = targets.lkEntries.filter((e) => {
+        const off = e.slot - mpSlot;
+        return off >= -0x80 && off <= 0x80 && off % 8 === 0;
+      });
+      if (mpCandidates.length > 0) {
+        mpCandidates.sort((a, b) => Math.abs(a.slot - mpSlot) - Math.abs(b.slot - mpSlot));
+        mpEntry = mpCandidates[0];
+        if (typeof logger !== 'undefined') {
+          try { logger.info(`mprotect fallback: slot 0x${mpEntry.slot.toString(16)} (expected 0x${mpSlot.toString(16)}, delta=${mpEntry.slot - mpSlot})`); } catch (ignore) {}
+        }
+      }
+    }
     if (!mpEntry) throw new Error('NO_MPROTECT_ENTRY');
 
     // Direct SROP via the generic syscall trampoline: invoke syscall 417
