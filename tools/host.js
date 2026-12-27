@@ -45,7 +45,6 @@ const MIME = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 function log(message) {
@@ -274,28 +273,11 @@ const server = https.createServer(
     }
     const stat = fs.statSync(file);
     log(`${req.method} ${pathname} 200 ${path.relative(root, file)}`);
-    const ext = path.extname(file).toLowerCase();
-    const contentType = MIME[ext] || (path.basename(file) === 'manifest.json' ? 'application/manifest+json; charset=utf-8' : 'application/octet-stream');
-
-    const headers = {
+    res.writeHead(200, {
+      'Cache-Control': 'no-store',
       'Content-Length': stat.size,
-      'Content-Type': contentType,
-    };
-
-    // Service Worker: must never be cached by the browser. The browser
-    // checks for SW updates by re-fetching sw.js; if it's cached, updates
-    // to the exploit chain may never reach the PS5.
-    if (path.basename(file) === 'sw.js') {
-      headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
-      headers['Pragma'] = 'no-cache';
-      headers['Expires'] = '0';
-    } else {
-      // All other assets: allow caching. The SW handles versioning via
-      // the BUILD_VERSION cache key. This makes re-jailbreaking instant.
-      headers['Cache-Control'] = 'public, max-age=604800, immutable';
-    }
-
-    res.writeHead(200, headers);
+      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    });
     if (req.method === 'HEAD') {
       res.end();
       return;

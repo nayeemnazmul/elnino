@@ -51,11 +51,7 @@ window.onunhandledrejection = function (event) {
 
 //#region Loader
 const LOAD_TIMEOUT_MS = 15000;
-// BUILD_VERSION replaces Date.now() for cache busting. The browser caches
-// assets keyed on this version, so re-jailbreaking after reboot loads
-// everything instantly from cache. Increment when exploit code changes.
-const BUILD_VERSION = '1.0.0';
-const CACHE_TAG = BUILD_VERSION;
+const CACHE_TAG = String(Date.now());
 
 // Base URL for the rest of the src/ chain. Derived from where main.js itself
 // was loaded from, so if index.html fell back to the GitHub Pages copy of
@@ -155,24 +151,6 @@ async function main() {
   await load_script('src/userland.js');
   await load_script('src/webkit/fontranges-entry.js');
 
-  // Pre-flight: if the kernel exploit already ran (e.g. after a WebKit process
-  // restart without a full PS5 reboot), elfldr may still be on :9021. Check
-  // via the native is_jailbroken() which does a raw socket connect.
-  try {
-    if (typeof is_jailbroken === 'function' && is_jailbroken()) {
-      logger.info('');
-      logger.info('=== Jailbreak already active — elfldr detected on port 9021 ===');
-      logger.info('Skipping exploit chain. Loading Payload Manager...');
-      show_success();
-      set_status('Active');
-      show_rejb_info();
-      auto_load_payload_manager();
-      return;
-    }
-  } catch (ignore_preflight) {
-    // Pre-flight check failed — proceed with the full exploit chain.
-  }
-
   const result = await fontranges_main();
 
   if (!result.ok) {
@@ -183,38 +161,11 @@ async function main() {
   show_success();
   logger.info(`pid = ${result.verdict}`);
 
-  // Write persistence helper files to /data/elnino/ on the PS5.
-  // These files help homebrew apps find the exploit page and provide
-  // a local launcher. (Note: /data/ may be tmpfs and not survive reboot.)
-  try {
-    await load_script('payloads/persistence.js');
-  } catch (e) {
-    // Persistence helper is optional — jailbreak succeeded regardless.
-    if (typeof logger !== 'undefined' && logger.info) {
-      logger.info('[persistence] helper not loaded: ' + ((e && e.message) || e));
-    }
-  }
-
   // Chain is done and elfldr is up on 127.0.0.1:9021. Auto-load the Payload
   // Manager the same way the working button does: a TOP-LEVEL NAVIGATION to
   // elfldr's ?uri endpoint (NOT XHR -- a navigation to http://127.0.0.1 is not
   // mixed-content-blocked, so this works from https/GitHub too). elfldr
   // downloads + spawns pldmgr itself. We wait a moment so elfldr has bound 9021.
-  show_rejb_info();
-  setTimeout(function () { auto_load_payload_manager(); }, 3000);
-}
-
-// Shows the re-jailbreak info bar so the user knows the one-click flow
-// for the next reboot: Settings → User's Guide → page auto-loads.
-function show_rejb_info() {
-  try {
-    var bar = document.getElementById('rejb-bar');
-    if (bar) bar.hidden = false;
-  } catch (ignore) {}
-}
-
-// Navigates to elfldr to auto-load the Payload Manager.
-function auto_load_payload_manager() {
   try {
     // NOTE: must be an UNCOMPRESSED host. GitHub Pages (and many CDNs) gzip
     // this .elf (Content-Encoding: gzip), which elfldr's sceHttp fetch cannot
@@ -226,12 +177,10 @@ function auto_load_payload_manager() {
     const dest = 'http://127.0.0.1:9021/?uri=' + encodeURIComponent(pmUrl);
     logger.info('');
     logger.info('=== Jailbreak complete — loading PS5 Payload Manager v0.6.6 now… ===');
-    logger.info('via elfldr: ' + dest);
-    logger.info('');
-    logger.info('After next reboot: open Settings → User\'s Guide to re-jailbreak.');
-    try { window.location.href = dest; } catch (e) {}
+    logger.info(`via elfldr: ${dest}`);
+    setTimeout(() => { try { window.location.href = dest; } catch (e) {} }, 3000);
   } catch (e) {
-    logger.error('pldmgr autoload: ' + ((e && e.message) || e));
+    logger.error(`pldmgr autoload: ${(e && e.message) || e}`);
   }
 }
 //#endregion
